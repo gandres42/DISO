@@ -7,13 +7,13 @@
 #include "OptimizationType.h"
 #include "MapPoint.h"
 #include "LocalMapping.h"
-#include <cv_bridge.h>
-#include <ros/ros.h>
-#include <visualization_msgs/Marker.h>
-#include <visualization_msgs/MarkerArray.h>
-#include <sensor_msgs/Image.h>
-#include <geometry_msgs/PoseStamped.h>
-#include <nav_msgs/Path.h>
+#include <cv_bridge/cv_bridge.hpp>
+#include <rclcpp/rclcpp.hpp>
+#include <visualization_msgs/msg/marker.hpp>
+#include <visualization_msgs/msg/marker_array.hpp>
+#include <sensor_msgs/msg/image.hpp>
+#include <geometry_msgs/msg/pose_stamped.hpp>
+#include <nav_msgs/msg/path.hpp>
 #include <cmath>
 #include <opencv2/core/core.hpp>
 #include <opencv2/imgproc/imgproc.hpp>
@@ -25,24 +25,23 @@
 using namespace nanoflann;
 using namespace std;
 
-Track::Track(double range, double fov, int pyramid_layer, int loss_threshold, double gradient_threshold,
-             Eigen::Isometry3d &T_b_s) : mRange(range), mFOV(fov), mPyramidLayer(pyramid_layer),
+Track::Track(rclcpp::Node::SharedPtr node, double range, double fov, int pyramid_layer, int loss_threshold,
+             double gradient_threshold, Eigen::Isometry3d &T_b_s) : mNode(node), mRange(range), mFOV(fov), mPyramidLayer(pyramid_layer),
                                          mT_b_s(T_b_s), mLossThreshold(loss_threshold),
                                          mGradientInlierThreshold(gradient_threshold)
 {
-    ros::NodeHandle nh;
-    mImagePub = nh.advertise<sensor_msgs::Image>("/direct_sonar/image", 10);
-    mPosePub = nh.advertise<geometry_msgs::PoseStamped>("/direct_sonar/pose", 10);
-    mPathPub = nh.advertise<nav_msgs::Path>("/direct_sonar/path", 10);
-    mOdomPub = nh.advertise<geometry_msgs::PoseStamped>("/direct_sonar/odom", 10);
-    mOdomPathPub = nh.advertise<nav_msgs::Path>("/direct_sonar/odom_path", 10);
+    mImagePub = mNode->create_publisher<sensor_msgs::msg::Image>("/direct_sonar/image", 10);
+    mPosePub = mNode->create_publisher<geometry_msgs::msg::PoseStamped>("/direct_sonar/pose", 10);
+    mPathPub = mNode->create_publisher<nav_msgs::msg::Path>("/direct_sonar/path", 10);
+    mOdomPub = mNode->create_publisher<geometry_msgs::msg::PoseStamped>("/direct_sonar/odom", 10);
+    mOdomPathPub = mNode->create_publisher<nav_msgs::msg::Path>("/direct_sonar/odom_path", 10);
 }
 
 void Track::TrackFrame2Frame(const Frame &f)
 {
     mpCurrentFrame = make_shared<Frame>(f);
     if (!mpLastFrame) {
-        ROS_INFO_STREAM("mpLastFrame is empty");
+        RCLCPP_INFO_STREAM(mNode->get_logger(), "mpLastFrame is empty");
         mPath.insert(make_pair(mpCurrentFrame->mTimestamp, mT_w_sj));
         mOdomPath.insert(make_pair(mpCurrentFrame->mTimestamp, mpCurrentFrame->GetOdomPose()));
         mpLastFrame = mpCurrentFrame;
@@ -71,19 +70,19 @@ Eigen::Isometry3d Track::TrackFrame(const Frame &f)
     unique_lock<shared_mutex> lock(mStateMutex);
     mState->TrackFrame(f);
     mState = make_shared<TrackUpToDate>(shared_from_this());
-    ROS_INFO_STREAM("Frame[" << mpCurrentFrame->mID << "]" << " inlier: "
+    RCLCPP_INFO_STREAM(mNode->get_logger(), "Frame[" << mpCurrentFrame->mID << "]" << " inlier: "
                              << mpCurrentFrame->GetObservationsF2L().size());
     return mpCurrentFrame->GetPose();
 }
 
 void Track::TrackFromLastFrame(const Frame &f)
 {
-    ROS_INFO_STREAM("TrackFromLastFrame");
+    RCLCPP_INFO_STREAM(mNode->get_logger(), "TrackFromLastFrame");
     unique_lock<shared_mutex> lock(mTrackMutex);
     mpCurrentFrame = make_shared<Frame>(f);
     //first frame
     if (!mpLastFrame) {
-        ROS_INFO_STREAM("mpLastFrame is empty");
+        RCLCPP_INFO_STREAM(mNode->get_logger(), "mpLastFrame is empty");
         mpCurrentFrame->SetPose(Eigen::Isometry3d::Identity());
         mpCurrentFrame->mInliers = mpCurrentFrame->mKeyPoints;
         InitializeMap();
@@ -164,12 +163,12 @@ void Track::TrackFromLastFrame(const Frame &f)
 
 void Track::TrackFromWindow(const Frame &f)
 {
-    ROS_INFO_STREAM("TrackFromWindow");
+    RCLCPP_INFO_STREAM(mNode->get_logger(), "TrackFromWindow");
     unique_lock<shared_mutex> lock(mTrackMutex);
     mpCurrentFrame = make_shared<Frame>(f);
     mpLastFrame = mpLocalMaper->GetLastFrameInWindow();
     if (!mpLastFrame) {
-        ROS_INFO_STREAM("mpLastFrame is empty");
+        RCLCPP_INFO_STREAM(mNode->get_logger(), "mpLastFrame is empty");
         mpCurrentFrame->SetPose(Eigen::Isometry3d::Identity());
         mpCurrentFrame->mInliers = mpCurrentFrame->mKeyPoints;
         InitializeMap();
@@ -262,10 +261,10 @@ bool Track::PoseEstimationFrame2Frame(cv::Mat &pre_img, cv::Mat &img, Eigen::Iso
     // setup g2o
     typedef g2o::BlockSolver<g2o::BlockSolverTraits<6, 1>> DirectBlock;
     DirectBlock::LinearSolverType* linearSolver = new g2o::LinearSolverDense<DirectBlock::PoseMatrixType>();
-    DirectBlock* solver_ptr = new DirectBlock(linearSolver);
+    DirectBlock* solver_ptr = new DirectBlock(std::unique_ptr<DirectBlock::LinearSolverType>(linearSolver));
     // g2o::OptimizationAlgorithmGaussNewton* solver = new g2o::OptimizationAlgorithmGaussNewton( solver_ptr ); // G-N
     g2o::OptimizationAlgorithmLevenberg* solver = new g2o::OptimizationAlgorithmLevenberg(
-            solver_ptr); // L-M
+            std::unique_ptr<g2o::Solver>(solver_ptr)); // L-M
     g2o::SparseOptimizer optimizer;
     optimizer.setAlgorithm(solver);
     optimizer.setVerbose(false);
@@ -422,10 +421,10 @@ void Track::PoseEstimationWindow2Frame(shared_ptr<Frame> pF_pre, shared_ptr<Fram
     // setup g2o
     typedef g2o::BlockSolver<g2o::BlockSolverTraits<6, 1>> DirectBlock;
     DirectBlock::LinearSolverType* linearSolver = new g2o::LinearSolverDense<DirectBlock::PoseMatrixType>();
-    DirectBlock* solver_ptr = new DirectBlock(linearSolver);
+    DirectBlock* solver_ptr = new DirectBlock(std::unique_ptr<DirectBlock::LinearSolverType>(linearSolver));
     // g2o::OptimizationAlgorithmGaussNewton* solver = new g2o::OptimizationAlgorithmGaussNewton( solver_ptr ); // G-N
     g2o::OptimizationAlgorithmLevenberg* solver = new g2o::OptimizationAlgorithmLevenberg(
-            solver_ptr); // L-M
+            std::unique_ptr<g2o::Solver>(solver_ptr)); // L-M
     g2o::SparseOptimizer optimizer;
     optimizer.setAlgorithm(solver);
     optimizer.setVerbose(false);
@@ -636,7 +635,7 @@ void Track::PoseEstimationWindow2FramePyramid(shared_ptr<Frame> pF_pre, shared_p
 
     }
     //get ros time
-    auto t = ros::Time::now();
+    auto t = mNode->now();
     stringstream ss;
     ss << "/home/da/project/ros/direct_sonar_ws/src/direct_sonar_odometry/results/WINDOW_" << pF->mID
        << "_" << pF_pre->mID << ".png";
@@ -712,7 +711,7 @@ void BuildAssociation(shared_ptr<Frame> pF_last, shared_ptr<Frame> pF_cur,
                       map<pair<double, double>, pair<double, double>> &association, int loss_threshold)
 {
     if (pF_cur->GetObservationsF2L().size() + association.size() < loss_threshold || association.size()<20) {
-        ROS_INFO_STREAM(
+        RCLCPP_INFO_STREAM(rclcpp::get_logger("direct_sonar_odometry"), 
                 "skip association, too few inlier: Frame" << pF_last->mID << "-> Frame" << pF_cur->mID);
         return;
     }
@@ -769,7 +768,7 @@ void IncreaseMapPoints(shared_ptr<Frame> pF)
         //     ROS_INFO_STREAM("reject new point distance: " << sqrt(out_dist_sqr));
         // }
     }
-    ROS_INFO_STREAM("increase map points: " << increase_num << "from Frame:" << pF->mID);
+    RCLCPP_INFO_STREAM(rclcpp::get_logger("direct_sonar_odometry"), "increase map points: " << increase_num << "from Frame:" << pF->mID);
 
 
 }
@@ -815,11 +814,11 @@ void Track::DrawTrack()
     // cv::imwrite(ss.str(), out);
     //publish image
     cv_bridge::CvImage cvImage;
-    cvImage.header.stamp = ros::Time::now();
+    cvImage.header.stamp = mNode->now();
     cvImage.header.frame_id = "map";
     cvImage.encoding = "bgr8";
     cvImage.image = out;
-    mImagePub.publish(cvImage.toImageMsg());
+    mImagePub->publish(*cvImage.toImageMsg());
     // cv::waitKey(1);
 }
 
@@ -850,8 +849,8 @@ void Track::PublishPose()
 {
     Eigen::Isometry3d T_s0_si = mpCurrentFrame->GetPose();
     Eigen::Isometry3d T_b0_bi = mT_b_s * T_s0_si * mT_b_s.inverse();
-    geometry_msgs::PoseStamped pose;
-    pose.header.stamp = ros::Time::now();
+    geometry_msgs::msg::PoseStamped pose;
+    pose.header.stamp = mNode->now();
     pose.header.frame_id = "map";
     pose.pose.position.x = T_b0_bi.translation().x();
     pose.pose.position.y = T_b0_bi.translation().y();
@@ -862,9 +861,9 @@ void Track::PublishPose()
     pose.pose.orientation.z = q.z();
     pose.pose.orientation.w = q.w();
 
-    mPosePub.publish(pose);
+    mPosePub->publish(pose);
 
-    nav_msgs::Path path;
+    nav_msgs::msg::Path path;
     path.header = pose.header;
     for (auto time_pose: mPath) {
         T_s0_si = time_pose.second;
@@ -879,7 +878,7 @@ void Track::PublishPose()
         pose.pose.orientation.w = q.w();
         path.poses.push_back(pose);
     }
-    mPathPub.publish(path);
+    mPathPub->publish(path);
 
     T_b0_bi = mpCurrentFrame->GetOdomPose();
     pose.pose.position.x = T_b0_bi.translation().x();
@@ -890,7 +889,7 @@ void Track::PublishPose()
     pose.pose.orientation.y = q.y();
     pose.pose.orientation.z = q.z();
     pose.pose.orientation.w = q.w();
-    mOdomPub.publish(pose);
+    mOdomPub->publish(pose);
 
     path.poses.clear();
     for (auto time_pose: mOdomPath) {
@@ -905,7 +904,7 @@ void Track::PublishPose()
         pose.pose.orientation.w = q.w();
         path.poses.push_back(pose);
     }
-    mOdomPathPub.publish(path);
+    mOdomPathPub->publish(path);
 
 
 }
@@ -925,7 +924,7 @@ void Track::Reset(shared_ptr<Frame> f_pre)
     mpLocalMaper->Reset();
     mpLocalMaper->InsertKeyFrame(mpCurrentFrame);
     mpLastFrame = mpCurrentFrame;
-    ROS_INFO_STREAM("Reset Done");
+    RCLCPP_INFO_STREAM(mNode->get_logger(), "Reset Done");
     return;
 }
 

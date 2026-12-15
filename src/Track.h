@@ -14,7 +14,10 @@
 #include <Eigen/Geometry>
 #include <opencv2/core/core.hpp>
 #include "nanoflann.hpp"
-#include <ros/ros.h>
+#include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/image.hpp>
+#include <geometry_msgs/msg/pose_stamped.hpp>
+#include <nav_msgs/msg/path.hpp>
 #include <shared_mutex>
 
 using namespace std;
@@ -50,8 +53,8 @@ public:
 class Track : public enable_shared_from_this<Track>
 {
 public:
-    Track(double range, double fov, int pyramid_layer, int loss_threshold, double gradient_threshold,
-          Eigen::Isometry3d& T_b_s);
+    Track(rclcpp::Node::SharedPtr node, double range, double fov, int pyramid_layer, int loss_threshold,
+          double gradient_threshold, Eigen::Isometry3d& T_b_s);
 
     shared_ptr<Frame> mpCurrentFrame;
     shared_ptr<Frame> mpLastFrame;
@@ -136,11 +139,12 @@ private:
     map<int, shared_ptr<MapPoint>> mMapPoints;
 
     //ros
-    ros::Publisher mImagePub;
-    ros::Publisher mPosePub;
-    ros::Publisher mPathPub;
-    ros::Publisher mOdomPub;
-    ros::Publisher mOdomPathPub;
+    rclcpp::Node::SharedPtr mNode;
+    rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr mImagePub;
+    rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr mPosePub;
+    rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr mPathPub;
+    rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr mOdomPub;
+    rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr mOdomPathPub;
 public:
     Eigen::Isometry3d mT_b_s;
     //inlier threshold

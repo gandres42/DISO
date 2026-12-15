@@ -4,7 +4,7 @@
 
 #include "Frame.h"
 #include "MapPoint.h"
-#include <ros/ros.h>
+#include <rclcpp/rclcpp.hpp>
 #include <opencv2/imgproc/imgproc.hpp>
 #include "opencv2/imgproc.hpp"
 #include "opencv2/imgcodecs.hpp"
@@ -258,7 +258,7 @@ void Frame::DetectKeyPoints()
             }
         }
     }
-    ROS_INFO_STREAM("KeyPoints: " << mKeyPoints.size() << endl);
+    RCLCPP_INFO_STREAM(rclcpp::get_logger("direct_sonar_odometry"), "KeyPoints: " << mKeyPoints.size() << endl);
 
 }
 

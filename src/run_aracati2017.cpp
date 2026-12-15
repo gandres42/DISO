@@ -6,9 +6,10 @@
 using namespace std;
 int main(int argc, char **argv)
 {
-    ros::init(argc, argv, "direct_sonar_odometry");
+    rclcpp::init(argc, argv);
+    auto node = std::make_shared<rclcpp::Node>("direct_sonar_odometry");
     string setting = argv[1];
-    System sys(setting);
+    System sys(node, setting);
     sys.runRos();
 
     return 0;

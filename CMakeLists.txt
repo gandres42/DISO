@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.0.2)
+cmake_minimum_required(VERSION 3.8)
 project(direct_sonar_odometry)
 
 ## Compile as C++17, supported in ROS Kinetic and newer
@@ -7,26 +7,44 @@ SET(ROS_BUILD_TYPE RelWithDebInfo)
 SET(CMAKE_BUILD_TYPE RelWithDebInfo)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fopenmp")
 
-## Find catkin macros and libraries
-## if COMPONENTS list like find_package(catkin REQUIRED COMPONENTS xyz)
-## is used, also find other catkin packages
-find_package(catkin REQUIRED COMPONENTS
-  geometry_msgs
-  image_transport
-  nav_msgs
-  roscpp
-  rospy
-  sensor_msgs
-  std_msgs
-        tf
-        image_transport
+## Find ament and ROS 2 packages
+find_package(ament_cmake REQUIRED)
+# Some VTK 9 packages (pulled in by PCL via pcl_conversions) link VTK::jsoncpp against
+# JsonCpp::JsonCpp without defining it; load jsoncpp's own config first so the target exists.
+find_package(jsoncpp CONFIG QUIET)
+find_package(rclcpp REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(image_transport REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(std_srvs REQUIRED)
+find_package(visualization_msgs REQUIRED)
+find_package(message_filters REQUIRED)
+find_package(cv_bridge REQUIRED)
+find_package(tf2_ros REQUIRED)
+find_package(pcl_conversions REQUIRED)
+set(ROS_LIBS
+  rclcpp::rclcpp
+  image_transport::image_transport
+  message_filters::message_filters
+  cv_bridge::cv_bridge
+  tf2_ros::tf2_ros
+  pcl_conversions::pcl_conversions
+  ${geometry_msgs_TARGETS}
+  ${nav_msgs_TARGETS}
+  ${sensor_msgs_TARGETS}
+  ${std_msgs_TARGETS}
+  ${std_srvs_TARGETS}
+  ${visualization_msgs_TARGETS}
 )
 #set(Eigen3_DIR ${PROJECT_SOURCE_DIR}/Thirdparty/eigen3.3.4)
 find_package(Eigen3 3.3 REQUIRED)
 #set(OpenCV_DIR /home/da/project/Thirdparty/opencv3.2/share/OpenCV)
-find_package(OpenCV 3.2 REQUIRED)
+find_package(OpenCV REQUIRED)
 find_package(PCL REQUIRED)
 find_package(fmt REQUIRED)
+find_package(g2o REQUIRED)
 ## System dependencies are found with CMake's conventions
 # find_package(Boost REQUIRED COMPONENTS system)
 
@@ -107,22 +125,6 @@ find_package(fmt REQUIRED)
 #   cfg/DynReconf2.cfg
 # )
 
-###################################
-## catkin specific configuration ##
-###################################
-## The catkin_package macro generates cmake config files for your package
-## Declare things to be passed to dependent projects
-## INCLUDE_DIRS: uncomment this if your package contains header files
-## LIBRARIES: libraries you create in this project that dependent projects also need
-## CATKIN_DEPENDS: catkin_packages dependent projects also need
-## DEPENDS: system dependencies of this project that dependent projects also need
-catkin_package(
-#  INCLUDE_DIRS include
-#  LIBRARIES direct_sonar_odometry
-#  CATKIN_DEPENDS geometry_msgs image_transport nav_msgs roscpp rospy sensor_msgs std_msgs
-#  DEPENDS system_lib
-)
-
 ###########
 ## Build ##
 ###########
@@ -131,18 +133,13 @@ catkin_package(
 ## Your package locations should be listed before other locations
 include_directories(
 # include
-        ${PROJECT_SOURCE_DIR}/Thirdparty/g2o/include
-        ${PROJECT_SOURCE_DIR}/include/cv_bridge_slam
-        ${catkin_INCLUDE_DIRS}
         ${PCL_INCLUDE_DIRS}
         /home/da/project/ros/direct_sonar_ws/src/direct_sonar_odometry/Thirdparty/eigen3.3.4/include/eigen3
 )
 link_directories(
-#        ${PROJECT_SOURCE_DIR}/Thirdparty/g2o/lib
-        ${PROJECT_SOURCE_DIR}/src/Thirdparty/g2o/lib
         ${PCL_LIBRARY_DIRS})
 add_definitions(${PCL_DEFINITIONS})
-set(G2O_LIBS g2o_core g2o_types_sba g2o_types_slam3d g2o_opengl_helper g2o_solver_csparse g2o_stuff g2o_csparse_extension)
+set(G2O_LIBS g2o::core g2o::types_sba g2o::types_slam3d g2o::opengl_helper g2o::solver_csparse g2o::stuff g2o::csparse_extension)
 
 
 ## Declare a C++ library
@@ -163,7 +160,7 @@ set(G2O_LIBS g2o_core g2o_types_sba g2o_types_slam3d g2o_opengl_helper g2o_solve
 #        )
 #target_link_libraries(direct_sonar_odometry_node ${catkin_LIBRARIES} ${OpenCV_LIBS} ${G2O_LIBS})
 
-add_library(direct_sonar_odometry_lib src/cv_bridge.cpp src/rgb_colors.cpp
+add_library(direct_sonar_odometry_lib
         src/System.cpp
         src/System.h
         src/Frame.cpp
@@ -177,7 +174,7 @@ add_library(direct_sonar_odometry_lib src/cv_bridge.cpp src/rgb_colors.cpp
         src/nanoflann.hpp
         src/LocalMapping.cpp
         src/LocalMapping.h)
-target_link_libraries(direct_sonar_odometry_lib ${catkin_LIBRARIES} ${OpenCV_LIBS} ${G2O_LIBS} fmt::fmt-header-only)
+target_link_libraries(direct_sonar_odometry_lib ${ROS_LIBS} ${PCL_LIBRARIES} ${OpenCV_LIBS} ${G2O_LIBS} fmt::fmt-header-only)
 
 add_executable(aracati2017_node src/run_aracati2017.cpp)
 target_link_libraries(aracati2017_node direct_sonar_odometry_lib)
@@ -187,10 +184,10 @@ target_link_libraries(aracati2017_node direct_sonar_odometry_lib)
 
 
 add_executable(traj_align src/traj_se3_align.cpp)
-target_link_libraries(traj_align ${catkin_LIBRARIES} ${OpenCV_LIBS} ${G2O_LIBS} fmt::fmt-header-only)
+target_link_libraries(traj_align ${ROS_LIBS} ${OpenCV_LIBS} ${G2O_LIBS} fmt::fmt-header-only)
 
 add_executable(repub_gt src/RepubGT.cpp)
-target_link_libraries(repub_gt ${catkin_LIBRARIES})
+target_link_libraries(repub_gt ${ROS_LIBS})
 
 #add_executable(direct_sonar_odometry_test src/direct_semidense.cpp)
 #target_link_libraries(direct_sonar_odometry_test ${catkin_LIBRARIES} ${OpenCV_LIBS} ${G2O_LIBS})
@@ -228,10 +225,11 @@ target_link_libraries(repub_gt ${catkin_LIBRARIES})
 # )
 
 ## Mark executables for installation
-## See http://docs.ros.org/melodic/api/catkin/html/howto/format1/building_executables.html
-# install(TARGETS ${PROJECT_NAME}_node
-#   RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
-# )
+install(TARGETS direct_sonar_odometry_lib aracati2017_node traj_align repub_gt
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION lib/${PROJECT_NAME}
+)
 
 ## Mark libraries for installation
 ## See http://docs.ros.org/melodic/api/catkin/html/howto/format1/building_libraries.html
@@ -249,11 +247,9 @@ target_link_libraries(repub_gt ${catkin_LIBRARIES})
 # )
 
 ## Mark other files for installation (e.g. launch and bag files, etc.)
-# install(FILES
-#   # myfile1
-#   # myfile2
-#   DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
-# )
+install(DIRECTORY config launch
+  DESTINATION share/${PROJECT_NAME}
+)
 
 #############
 ## Testing ##
@@ -267,3 +263,5 @@ target_link_libraries(repub_gt ${catkin_LIBRARIES})
 
 ## Add folders to be run by python nosetests
 # catkin_add_nosetests(test)
+
+ament_package()

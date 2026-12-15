@@ -1,25 +1,25 @@
 #include <Eigen/Core>
 #include <Eigen/Geometry>
-#include <ros/ros.h>
-#include <nav_msgs/Odometry.h>
-#include <nav_msgs/Path.h>
-#include <geometry_msgs/PoseStamped.h>
+#include <rclcpp/rclcpp.hpp>
+#include <nav_msgs/msg/odometry.hpp>
+#include <nav_msgs/msg/path.hpp>
+#include <geometry_msgs/msg/pose_stamped.hpp>
 
 Eigen::Isometry3d T_bw_b0_GT;
 bool isGTInit = false;
-nav_msgs::Path mPath;
-ros::Publisher mGTPub;
-ros::Publisher mGTPosePub;
-ros::Publisher mGTPathPub;
+nav_msgs::msg::Path mPath;
+rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr mGTPub;
+rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr mGTPosePub;
+rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr mGTPathPub;
 
 Eigen::Isometry3d T_bw_b0_odom;
 bool isOdomInit = false;
-nav_msgs::Path mPathOdom;
-ros::Publisher mOdomPub;
-ros::Publisher mOdomPosePub;
-ros::Publisher mOdomPathPub;
+nav_msgs::msg::Path mPathOdom;
+rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr mOdomPub;
+rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr mOdomPosePub;
+rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr mOdomPathPub;
 
-void GTCallback(const nav_msgs::Odometry::ConstPtr &msg)
+void GTCallback(const nav_msgs::msg::Odometry::ConstSharedPtr &msg)
 {
     Eigen::Vector3d t(msg->pose.pose.position.x, msg->pose.pose.position.y, msg->pose.pose.position.z);
     Eigen::Quaterniond q(msg->pose.pose.orientation.w, msg->pose.pose.orientation.x,
@@ -36,7 +36,7 @@ void GTCallback(const nav_msgs::Odometry::ConstPtr &msg)
     Eigen::Isometry3d T_b0_bj = T_bw_b0_GT.inverse() * T_bw_bj;
     t = T_b0_bj.translation();
     q = Eigen::Quaterniond(T_b0_bj.rotation());
-    nav_msgs::Odometry gt_odom_msg;
+    nav_msgs::msg::Odometry gt_odom_msg;
     gt_odom_msg.header = msg->header;
     gt_odom_msg.header.frame_id = "map";
     gt_odom_msg.child_frame_id = "base_link";
@@ -47,18 +47,18 @@ void GTCallback(const nav_msgs::Odometry::ConstPtr &msg)
     gt_odom_msg.pose.pose.orientation.y = q.y();
     gt_odom_msg.pose.pose.orientation.z = q.z();
     gt_odom_msg.pose.pose.orientation.w = q.w();
-    mGTPub.publish(gt_odom_msg);
+    mGTPub->publish(gt_odom_msg);
 
-    geometry_msgs::PoseStamped pose;
+    geometry_msgs::msg::PoseStamped pose;
     pose.header = gt_odom_msg.header;
     pose.pose = gt_odom_msg.pose.pose;
-    mGTPosePub.publish(pose);
+    mGTPosePub->publish(pose);
 
     mPath.poses.push_back(pose);
-    mGTPathPub.publish(mPath);
+    mGTPathPub->publish(mPath);
 }
 
-void GTPoseCallback(const geometry_msgs::PoseStamped::ConstPtr &msg)
+void GTPoseCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg)
 {
     Eigen::Vector3d t(msg->pose.position.y, msg->pose.position.x, msg->pose.position.z);
     Eigen::Quaterniond q(msg->pose.orientation.w, msg->pose.orientation.x,
@@ -75,7 +75,7 @@ void GTPoseCallback(const geometry_msgs::PoseStamped::ConstPtr &msg)
     Eigen::Isometry3d T_b0_bj = T_bw_b0_GT.inverse() * T_bw_bj;
     t = T_b0_bj.translation();
     q = Eigen::Quaterniond(T_b0_bj.rotation());
-    nav_msgs::Odometry gt_odom_msg;
+    nav_msgs::msg::Odometry gt_odom_msg;
     gt_odom_msg.header = msg->header;
     gt_odom_msg.header.frame_id = "map";
     gt_odom_msg.child_frame_id = "base_link";
@@ -86,18 +86,18 @@ void GTPoseCallback(const geometry_msgs::PoseStamped::ConstPtr &msg)
     gt_odom_msg.pose.pose.orientation.y = q.y();
     gt_odom_msg.pose.pose.orientation.z = q.z();
     gt_odom_msg.pose.pose.orientation.w = q.w();
-    mGTPub.publish(gt_odom_msg);
+    mGTPub->publish(gt_odom_msg);
 
-    geometry_msgs::PoseStamped pose;
+    geometry_msgs::msg::PoseStamped pose;
     pose.header = gt_odom_msg.header;
     pose.pose = gt_odom_msg.pose.pose;
-    mGTPosePub.publish(pose);
+    mGTPosePub->publish(pose);
 
     mPath.poses.push_back(pose);
-    mGTPathPub.publish(mPath);
+    mGTPathPub->publish(mPath);
 }
 
-void OdomCallback(const nav_msgs::Odometry::ConstPtr &msg)
+void OdomCallback(const nav_msgs::msg::Odometry::ConstSharedPtr &msg)
 {
     Eigen::Vector3d t(msg->pose.pose.position.x, msg->pose.pose.position.y, msg->pose.pose.position.z);
     Eigen::Quaterniond q(msg->pose.pose.orientation.w, msg->pose.pose.orientation.x,
@@ -114,7 +114,7 @@ void OdomCallback(const nav_msgs::Odometry::ConstPtr &msg)
     Eigen::Isometry3d T_b0_bj = T_bw_b0_odom.inverse() * T_bw_bj;
     t = T_b0_bj.translation();
     q = Eigen::Quaterniond(T_b0_bj.rotation());
-    nav_msgs::Odometry odom_msg;
+    nav_msgs::msg::Odometry odom_msg;
     odom_msg.header = msg->header;
     odom_msg.header.frame_id = "map";
     odom_msg.child_frame_id = "base_link";
@@ -125,18 +125,18 @@ void OdomCallback(const nav_msgs::Odometry::ConstPtr &msg)
     odom_msg.pose.pose.orientation.y = q.y();
     odom_msg.pose.pose.orientation.z = q.z();
     odom_msg.pose.pose.orientation.w = q.w();
-    mOdomPub.publish(odom_msg);
+    mOdomPub->publish(odom_msg);
 
-    geometry_msgs::PoseStamped pose;
+    geometry_msgs::msg::PoseStamped pose;
     pose.header = odom_msg.header;
     pose.pose = odom_msg.pose.pose;
-    mOdomPosePub.publish(pose);
+    mOdomPosePub->publish(pose);
 
     mPathOdom.poses.push_back(pose);
-    mOdomPathPub.publish(mPathOdom);
+    mOdomPathPub->publish(mPathOdom);
 }
 
-void Odom2Callback(const geometry_msgs::PoseStamped::ConstPtr &msg)
+void Odom2Callback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg)
 {
     Eigen::Vector3d t(msg->pose.position.y, msg->pose.position.x, msg->pose.position.z);
     Eigen::Quaterniond q(msg->pose.orientation.w, msg->pose.orientation.x,
@@ -153,7 +153,7 @@ void Odom2Callback(const geometry_msgs::PoseStamped::ConstPtr &msg)
     Eigen::Isometry3d T_b0_bj = T_bw_b0_odom.inverse() * T_bw_bj;
     t = T_b0_bj.translation();
     q = Eigen::Quaterniond(T_b0_bj.rotation());
-    nav_msgs::Odometry odom_msg;
+    nav_msgs::msg::Odometry odom_msg;
     odom_msg.header = msg->header;
     odom_msg.header.frame_id = "map";
     odom_msg.child_frame_id = "base_link";
@@ -164,40 +164,40 @@ void Odom2Callback(const geometry_msgs::PoseStamped::ConstPtr &msg)
     odom_msg.pose.pose.orientation.y = q.y();
     odom_msg.pose.pose.orientation.z = q.z();
     odom_msg.pose.pose.orientation.w = q.w();
-    mOdomPub.publish(odom_msg);
+    mOdomPub->publish(odom_msg);
 
-    geometry_msgs::PoseStamped pose;
+    geometry_msgs::msg::PoseStamped pose;
     pose.header = odom_msg.header;
     pose.pose = odom_msg.pose.pose;
-    mOdomPosePub.publish(pose);
+    mOdomPosePub->publish(pose);
 
     mPathOdom.poses.push_back(pose);
-    mOdomPathPub.publish(mPathOdom);
+    mOdomPathPub->publish(mPathOdom);
 }
 
 int main(int argc, char** argv)
 {
     // Initialize the ROS node
-    ros::init(argc, argv, "odom_subscriber_node");
-    ros::NodeHandle nh;
+    rclcpp::init(argc, argv);
+    auto nh = std::make_shared<rclcpp::Node>("odom_subscriber_node");
 
     // Create a subscriber for the odometry topic
-    ros::Subscriber odom_sub = nh.subscribe("/rexrov/pose_gt", 10, GTCallback);
-    ros::Subscriber gt_pose_sub = nh.subscribe("/pose_gt", 10, GTPoseCallback);
+    auto odom_sub = nh->create_subscription<nav_msgs::msg::Odometry>("/rexrov/pose_gt", 10, GTCallback);
+    auto gt_pose_sub = nh->create_subscription<geometry_msgs::msg::PoseStamped>("/pose_gt", 10, GTPoseCallback);
 
-    mGTPub = nh.advertise<nav_msgs::Odometry>("/gt_repub/gt_odom", 10);
-    mGTPathPub = nh.advertise<nav_msgs::Path>("/gt_repub/gt_path", 10);
-    mGTPosePub = nh.advertise<geometry_msgs::PoseStamped>("/gt_repub/gt_pose", 10);
+    mGTPub = nh->create_publisher<nav_msgs::msg::Odometry>("/gt_repub/gt_odom", 10);
+    mGTPathPub = nh->create_publisher<nav_msgs::msg::Path>("/gt_repub/gt_path", 10);
+    mGTPosePub = nh->create_publisher<geometry_msgs::msg::PoseStamped>("/gt_repub/gt_pose", 10);
 
     // Create a subscriber for the odometry topic
-    ros::Subscriber odom_sub_odom = nh.subscribe("/odometry/filtered", 10, OdomCallback);
-    ros::Subscriber odom_sub_odom2 = nh.subscribe("/odom_pose", 10, Odom2Callback);
+    auto odom_sub_odom = nh->create_subscription<nav_msgs::msg::Odometry>("/odometry/filtered", 10, OdomCallback);
+    auto odom_sub_odom2 = nh->create_subscription<geometry_msgs::msg::PoseStamped>("/odom_pose", 10, Odom2Callback);
 
-    mOdomPub = nh.advertise<nav_msgs::Odometry>("/gt_repub/odom", 10);
-    mOdomPathPub = nh.advertise<nav_msgs::Path>("/gt_repub/odom_path", 10);
-    mOdomPosePub = nh.advertise<geometry_msgs::PoseStamped>("/gt_repub/odom_pose", 10);
+    mOdomPub = nh->create_publisher<nav_msgs::msg::Odometry>("/gt_repub/odom", 10);
+    mOdomPathPub = nh->create_publisher<nav_msgs::msg::Path>("/gt_repub/odom_path", 10);
+    mOdomPosePub = nh->create_publisher<geometry_msgs::msg::PoseStamped>("/gt_repub/odom_pose", 10);
 
-    mPath.header.stamp = ros::Time::now();
+    mPath.header.stamp = nh->now();
     mPath.header.frame_id = "map";
     mPathOdom.header = mPath.header;
     //init pose
@@ -205,7 +205,7 @@ int main(int argc, char** argv)
     T_bw_b0_odom.setIdentity();
 
     // Spin to allow the callback function to run when new messages arrive
-    ros::spin();
+    rclcpp::spin(nh);
 
     return 0;
 }
