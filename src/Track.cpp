@@ -154,7 +154,7 @@ void Track::TrackFromLastFrame(const Frame &f)
         InsertKeyFrame(mpCurrentFrame);
     }
     mpLastFrame = mpCurrentFrame;
-    // mPath.insert(make_pair(mpCurrentFrame->mTimestamp, mpCurrentFrame->GetPose()));
+    mPath.insert(make_pair(mpCurrentFrame->mTimestamp, mpCurrentFrame->GetPose()));
     // SavePath("");
     DrawTrack();
     PublishPose();
