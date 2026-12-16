@@ -30,6 +30,7 @@ using namespace std;
 
 class Track;
 class LocalMapping;
+class FlowMotionEstimator;
 class System
 {
 public:
@@ -37,6 +38,9 @@ public:
 
     void frameLoad(const sensor_msgs::msg::Image::ConstSharedPtr &image_msg,
                    const geometry_msgs::msg::PoseStamped::ConstSharedPtr &odom_msg);
+
+    // Used when UseExternalOdometry is 0: the motion prior comes from optical flow.
+    void frameLoadNoOdom(const sensor_msgs::msg::Image::ConstSharedPtr &image_msg);
 
     void frameLoad2(const sensor_msgs::msg::Image::ConstSharedPtr &image_msg,
                     const nav_msgs::msg::Odometry::ConstSharedPtr &odom_msg);
@@ -52,12 +56,19 @@ public:
     void runRos();
 
 private:
+    // Shared by frameLoad and frameLoadNoOdom once the body pose prior T_b0_bi is known.
+    void processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &image_msg, const cv::Mat &down,
+                      const Eigen::Isometry3d &T_b0_bi);
+    cv::Mat downsample(const sensor_msgs::msg::Image::ConstSharedPtr &image_msg) const;
+
     string mSonarTopic;
     string mOdomTopic;
     double mRange;
     double mGradientThreshold;
     int mPyramidLayer;
     double mFOV;
+    bool mUseExternalOdometry = true;
+    shared_ptr<FlowMotionEstimator> mpFlowEstimator;
 
     //odometry initial pose
     Eigen::Isometry3d mT_bw_b0;

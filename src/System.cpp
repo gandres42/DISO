@@ -6,6 +6,7 @@
 #include "Frame.h"
 #include "Track.h"
 #include "LocalMapping.h"
+#include "FlowMotionEstimator.h"
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <pcl_conversions/pcl_conversions.h>
@@ -32,6 +33,21 @@ System::System(rclcpp::Node::SharedPtr ros_node, const string &strSettingFile) :
     mFOV = ((double) fsSettings["FOV"] / 180) * M_PI;
     int loss_threshold = (int) fsSettings["LossThreshold"];
     double gradient_inlier_threshold = (double) fsSettings["GradientInlierThreshold"];
+
+    // Optional keys: missing ones keep the original behaviour (external odometry).
+    auto read_or = [&fsSettings](const string &key, double fallback) {
+        cv::FileNode n = fsSettings[key];
+        return n.empty() ? fallback : (double) n;
+    };
+    mUseExternalOdometry = read_or("UseExternalOdometry", 1) != 0;
+    FlowMotionEstimator::Params flow_params;
+    flow_params.max_features = (int) read_or("FlowMaxFeatures", flow_params.max_features);
+    flow_params.min_inliers = (int) read_or("FlowMinInliers", flow_params.min_inliers);
+    flow_params.ransac_threshold = read_or("FlowRansacThreshold", flow_params.ransac_threshold);
+    flow_params.range = mRange;
+    flow_params.fov = mFOV;
+    double flow_prior_weight = read_or("FlowPriorWeight", 1.0);
+
     cv::FileNode node = fsSettings["Tbs"];
     cv::Mat Tbs;
     mT_b_s = Eigen::Isometry3d::Identity();
@@ -49,7 +65,16 @@ System::System(rclcpp::Node::SharedPtr ros_node, const string &strSettingFile) :
     cv::cv2eigen(Tbs, mT_b_s.matrix());
 
     RCLCPP_INFO_STREAM(mNode->get_logger(), "SonarTopic: " << mSonarTopic << endl);
-    RCLCPP_INFO_STREAM(mNode->get_logger(), "OdomTopic: " << mOdomTopic << endl);
+    RCLCPP_INFO_STREAM(mNode->get_logger(), "UseExternalOdometry: " << mUseExternalOdometry << endl);
+    if (mUseExternalOdometry) {
+        RCLCPP_INFO_STREAM(mNode->get_logger(), "OdomTopic: " << mOdomTopic << endl);
+    }
+    else {
+        RCLCPP_INFO_STREAM(mNode->get_logger(), "FlowMaxFeatures: " << flow_params.max_features << endl);
+        RCLCPP_INFO_STREAM(mNode->get_logger(), "FlowMinInliers: " << flow_params.min_inliers << endl);
+        RCLCPP_INFO_STREAM(mNode->get_logger(), "FlowRansacThreshold: " << flow_params.ransac_threshold << endl);
+        RCLCPP_INFO_STREAM(mNode->get_logger(), "FlowPriorWeight: " << flow_prior_weight << endl);
+    }
     RCLCPP_INFO_STREAM(mNode->get_logger(), "Range: " << mRange << endl);
     RCLCPP_INFO_STREAM(mNode->get_logger(), "GradientThreshold: " << mGradientThreshold << endl);
     RCLCPP_INFO_STREAM(mNode->get_logger(), "PyramidLayer: " << mPyramidLayer << endl);
@@ -66,6 +91,12 @@ System::System(rclcpp::Node::SharedPtr ros_node, const string &strSettingFile) :
 
     mpLocalMaper = make_shared<LocalMapping>(mNode, mpTracker);
     mpTracker->SetLocalMaper(mpLocalMaper);
+
+    if (!mUseExternalOdometry) {
+        mpFlowEstimator = make_shared<FlowMotionEstimator>(flow_params, mT_b_s, mNode->get_logger());
+        // Set before the mapping thread starts reading it.
+        mpLocalMaper->SetOdomPriorWeight(flow_prior_weight);
+    }
 
     //start new thread
     mptLocalMaper = make_shared<thread>(&LocalMapping::Run, mpLocalMaper);
@@ -88,7 +119,6 @@ void System::frameLoad(const sensor_msgs::msg::Image::ConstSharedPtr &image_msg,
     Eigen::Vector3d t(odom_msg->pose.position.y, odom_msg->pose.position.x, odom_msg->pose.position.z);
     Eigen::Quaterniond q(odom_msg->pose.orientation.w, odom_msg->pose.orientation.x,
                          odom_msg->pose.orientation.y, odom_msg->pose.orientation.z);
-    double time = rclcpp::Time(image_msg->header.stamp).seconds();
     Eigen::Isometry3d I = Eigen::Isometry3d::Identity();
     if (mT_bw_b0.matrix() == I.matrix()) {
         mT_bw_b0.setIdentity();
@@ -102,19 +132,42 @@ void System::frameLoad(const sensor_msgs::msg::Image::ConstSharedPtr &image_msg,
     T_bw_bi.rotate(q);
     T_bw_bi.pretranslate(t);
     Eigen::Isometry3d T_b0_bi = mT_bw_b0.inverse() * T_bw_bi;
-    mOdom_Path.insert(make_pair(time, T_b0_bi));
-    Save();
+    processFrame(image_msg, downsample(image_msg), T_b0_bi);
+}
 
+void System::frameLoadNoOdom(const sensor_msgs::msg::Image::ConstSharedPtr &image_msg)
+{
+    // No world frame without external odometry: the first frame is the origin
+    // (mT_bw_b0 stays identity) and the prior is chained from optical flow.
+    cv::Mat down = downsample(image_msg);
+    cv::Mat gray;
+    cv::cvtColor(down, gray, cv::COLOR_BGR2GRAY);
+    Eigen::Isometry3d T_b0_bi = mpFlowEstimator->Update(gray);
+    processFrame(image_msg, down, T_b0_bi);
+}
+
+cv::Mat System::downsample(const sensor_msgs::msg::Image::ConstSharedPtr &image_msg) const
+{
     cv::Mat img = cv_bridge::toCvShare(image_msg, "bgr8")->image;
     cv::Mat down;
     cv::pyrDown(img, down, cv::Size(img.cols / 2, img.rows / 2));
+    return down;
+}
+
+void System::processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &image_msg, const cv::Mat &down,
+                          const Eigen::Isometry3d &T_b0_bi)
+{
+    double time = rclcpp::Time(image_msg->header.stamp).seconds();
+    mOdom_Path.insert(make_pair(time, T_b0_bi));
+    Save();
+
     // Frame f(down, image_msg->header.stamp.toSec(), mRange, mFOV, mPyramidLayer, mGradientThreshold);
     Frame f(down, rclcpp::Time(image_msg->header.stamp).seconds(), mRange, mFOV, T_b0_bi, mPyramidLayer,
             mGradientThreshold);
     ExtracPointCloud(down, time, f.mTheta, f.mTx, f.mTy, f.mScale);
     nav_msgs::msg::Odometry odom_test;
-    q = Eigen::Quaterniond(T_b0_bi.rotation());
-    t = T_b0_bi.translation();
+    Eigen::Quaterniond q(T_b0_bi.rotation());
+    Eigen::Vector3d t = T_b0_bi.translation();
     odom_test.header.stamp = image_msg->header.stamp;
     odom_test.header.frame_id = "odom";
     odom_test.child_frame_id = "base_link";
@@ -151,6 +204,14 @@ void System::runRos()
 {
     image_transport::SubscriberFilter image_sub;
     image_sub.subscribe(*mNode, mSonarTopic, "compressed", rclcpp::QoS(100));
+
+    if (!mUseExternalOdometry) {
+        // Images only: the motion prior comes from FlowMotionEstimator.
+        image_sub.registerCallback(std::bind(&System::frameLoadNoOdom, this, std::placeholders::_1));
+        rclcpp::spin(mNode);
+        return;
+    }
+
     message_filters::Subscriber<geometry_msgs::msg::PoseStamped> odom_sub(mNode, mOdomTopic, rclcpp::QoS(100));
     typedef message_filters::sync_policies::ApproximateTime<sensor_msgs::msg::Image, geometry_msgs::msg::PoseStamped> MySyncPolicy;
     message_filters::Synchronizer<MySyncPolicy> sync(MySyncPolicy(10), image_sub, odom_sub);

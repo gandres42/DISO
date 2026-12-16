@@ -173,7 +173,9 @@ add_library(direct_sonar_odometry_lib
         src/OptimizationType.h
         src/nanoflann.hpp
         src/LocalMapping.cpp
-        src/LocalMapping.h)
+        src/LocalMapping.h
+        src/FlowMotionEstimator.cpp
+        src/FlowMotionEstimator.h)
 target_link_libraries(direct_sonar_odometry_lib ${ROS_LIBS} ${PCL_LIBRARIES} ${OpenCV_LIBS} ${G2O_LIBS} fmt::fmt-header-only)
 
 add_executable(aracati2017_node src/run_aracati2017.cpp)

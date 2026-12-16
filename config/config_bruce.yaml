@@ -9,6 +9,15 @@ PyramidLayer: 3
 FOV: 130.0
 GradientInlierThreshold: 50.0
 LossThreshold: 100
+# Motion prior source.
+#   1: use the external odometry on OdomTopic (synchronised with the sonar images)
+#   0: built-in prior from optical flow between consecutive sonar images; OdomTopic is ignored
+UseExternalOdometry: 1
+# Built-in prior settings (only used when UseExternalOdometry is 0)
+FlowMaxFeatures: 300       # corners tracked per frame
+FlowMinInliers: 30         # minimum RANSAC inliers to accept a flow estimate
+FlowRansacThreshold: 2.0   # RANSAC threshold in pixels (on the half-resolution image)
+FlowPriorWeight: 1.0       # scales the prior's edges in the window optimization; 0 drops them
 #transformation matrix from sonar to body frame
 Tbs: !!opencv-matrix
   rows: 4

@@ -90,7 +90,11 @@ protected:
     rclcpp::Service<std_srvs::srv::Empty>::SharedPtr mSaveService;
 public:
     Eigen::Isometry3d mT_bw_b0;
-
+    // Scales the information of the odometry-prior edges in OptimizeWindow.
+    // <= 0 leaves those edges out. Set before Run() starts.
+    void SetOdomPriorWeight(double weight) { mOdomPriorWeight = weight; }
+private:
+    double mOdomPriorWeight = 1.0;
 };
 
 

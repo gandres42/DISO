@@ -172,7 +172,7 @@ void LocalMapping::OptimizeWindow()
         for (auto rit = mActiveFrameWindow.rbegin(); rit != mActiveFrameWindow.rend() - 1; ++rit) {
             auto pF = *rit;
             auto pF_pre = *(rit + 1);
-            if (pF && pF_pre) {
+            if (pF && pF_pre && mOdomPriorWeight > 0) {
                 Eigen::Isometry3d T_b0_bj = pF->GetOdomPose();
                 // Eigen::Isometry3d T_bj_b0 = T_b0_bj.inverse();
                 Eigen::Isometry3d T_b0_bi = pF_pre->GetOdomPose();
@@ -190,6 +190,7 @@ void LocalMapping::OptimizeWindow()
                 info(3,3) = 100;
                 info(4,4) = 100;
                 info(5,5) = 1;
+                info *= mOdomPriorWeight;
                 e_odom->setInformation(info);
                 e_odom->computeError();
                 optimizer.addEdge(e_odom);
