@@ -105,6 +105,10 @@ public:
 
     void SavePath(string file_path);
 
+    // Pose of the first frame's body in the output frame, prepended to every
+    // published pose and path. Identity keeps outputs relative to the first frame.
+    void SetOutputAnchor(const Eigen::Isometry3d &T_out_b0);
+
 private:
     // protected by mStateMutex
     shared_ptr<TrackState> mState;
@@ -130,6 +134,7 @@ private:
 
     //current pose
     Eigen::Isometry3d mT_w_sj = Eigen::Isometry3d::Identity();
+    Eigen::Isometry3d mT_out_b0 = Eigen::Isometry3d::Identity();
 
     //Local Frame window
     // int mWindowSize = 5;

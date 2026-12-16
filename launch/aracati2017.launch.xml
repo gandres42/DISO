@@ -1,4 +1,8 @@
 <launch>
+    <!-- DISO publishes its path/pose in "map"; everything else (uffda, ground truth) uses "odom".
+         Both start from the same pose, so the frames coincide. -->
+    <node pkg="tf2_ros" exec="static_transform_publisher" name="map2odom"
+    args="--x 0.0000 --y 0.0000 --z 0.0000 --qx 0.0000 --qy 0.0000 --qz 0.0000 --qw 1.0000 --frame-id map --child-frame-id odom"/>
     <node pkg="tf2_ros" exec="static_transform_publisher" name="world2odom"
     args="--x 0.0000 --y 0.0000 --z 0.0000 --qx 0.0000 --qy 0.0000 --qz 0.0000 --qw 1.0000 --frame-id odom --child-frame-id orb_slam"/>
     <node pkg="direct_sonar_odometry" exec="repub_gt" name="repub_gt_node"/>

@@ -16,6 +16,8 @@
 #include <opencv2/core/eigen.hpp>
 #include <thread>
 #include <fstream>
+#include <algorithm>
+#include <iterator>
 
 System::System(rclcpp::Node::SharedPtr ros_node, const string &strSettingFile) : mNode(ros_node), m_tb(*ros_node)
 {
@@ -47,6 +49,10 @@ System::System(rclcpp::Node::SharedPtr ros_node, const string &strSettingFile) :
     flow_params.range = mRange;
     flow_params.fov = mFOV;
     double flow_prior_weight = read_or("FlowPriorWeight", 1.0);
+    mSwapOdomXY = read_or("SwapOdomXY", 1) != 0;
+    mAlignOutputsToGT = read_or("AlignOutputsToGroundTruth", 0) != 0;
+    mGroundTruthTopic = fsSettings["GroundTruthTopic"].empty() ? string("/pose_gt")
+                                                               : (string) fsSettings["GroundTruthTopic"];
 
     cv::FileNode node = fsSettings["Tbs"];
     cv::Mat Tbs;
@@ -68,6 +74,7 @@ System::System(rclcpp::Node::SharedPtr ros_node, const string &strSettingFile) :
     RCLCPP_INFO_STREAM(mNode->get_logger(), "UseExternalOdometry: " << mUseExternalOdometry << endl);
     if (mUseExternalOdometry) {
         RCLCPP_INFO_STREAM(mNode->get_logger(), "OdomTopic: " << mOdomTopic << endl);
+        RCLCPP_INFO_STREAM(mNode->get_logger(), "SwapOdomXY: " << mSwapOdomXY << endl);
     }
     else {
         RCLCPP_INFO_STREAM(mNode->get_logger(), "FlowMaxFeatures: " << flow_params.max_features << endl);
@@ -75,6 +82,8 @@ System::System(rclcpp::Node::SharedPtr ros_node, const string &strSettingFile) :
         RCLCPP_INFO_STREAM(mNode->get_logger(), "FlowRansacThreshold: " << flow_params.ransac_threshold << endl);
         RCLCPP_INFO_STREAM(mNode->get_logger(), "FlowPriorWeight: " << flow_prior_weight << endl);
     }
+    RCLCPP_INFO_STREAM(mNode->get_logger(), "AlignOutputsToGroundTruth: " << mAlignOutputsToGT
+                             << (mAlignOutputsToGT ? " (" + mGroundTruthTopic + ")" : string()) << endl);
     RCLCPP_INFO_STREAM(mNode->get_logger(), "Range: " << mRange << endl);
     RCLCPP_INFO_STREAM(mNode->get_logger(), "GradientThreshold: " << mGradientThreshold << endl);
     RCLCPP_INFO_STREAM(mNode->get_logger(), "PyramidLayer: " << mPyramidLayer << endl);
@@ -110,13 +119,23 @@ System::System(rclcpp::Node::SharedPtr ros_node, const string &strSettingFile) :
 
     mPointCloudPub = mNode->create_publisher<sensor_msgs::msg::PointCloud2>("/direct_sonar/point_cloud", 1);
 
+    if (mAlignOutputsToGT) {
+        mGroundTruthSub = mNode->create_subscription<geometry_msgs::msg::PoseStamped>(
+                mGroundTruthTopic, rclcpp::QoS(100),
+                std::bind(&System::groundTruthCallback, this, std::placeholders::_1));
+    }
+
 
 }
 
 void System::frameLoad(const sensor_msgs::msg::Image::ConstSharedPtr &image_msg,
                        const geometry_msgs::msg::PoseStamped::ConstSharedPtr &odom_msg)
 {
-    Eigen::Vector3d t(odom_msg->pose.position.y, odom_msg->pose.position.x, odom_msg->pose.position.z);
+    if (deferUntilAnchored(image_msg->header.stamp, [this, image_msg, odom_msg] { frameLoad(image_msg, odom_msg); })) {
+        return;
+    }
+    const auto &p = odom_msg->pose.position;
+    Eigen::Vector3d t = mSwapOdomXY ? Eigen::Vector3d(p.y, p.x, p.z) : Eigen::Vector3d(p.x, p.y, p.z);
     Eigen::Quaterniond q(odom_msg->pose.orientation.w, odom_msg->pose.orientation.x,
                          odom_msg->pose.orientation.y, odom_msg->pose.orientation.z);
     Eigen::Isometry3d I = Eigen::Isometry3d::Identity();
@@ -124,7 +143,9 @@ void System::frameLoad(const sensor_msgs::msg::Image::ConstSharedPtr &image_msg,
         mT_bw_b0.setIdentity();
         mT_bw_b0.rotate(q);
         mT_bw_b0.pretranslate(t);
-        mpLocalMaper->mT_bw_b0 = mT_bw_b0;
+        if (!mAlignOutputsToGT) {
+            mpLocalMaper->mT_bw_b0 = mT_bw_b0;
+        }
         // return;
     }
     Eigen::Isometry3d T_bw_bi = Eigen::Isometry3d::Identity();
@@ -137,6 +158,9 @@ void System::frameLoad(const sensor_msgs::msg::Image::ConstSharedPtr &image_msg,
 
 void System::frameLoadNoOdom(const sensor_msgs::msg::Image::ConstSharedPtr &image_msg)
 {
+    if (deferUntilAnchored(image_msg->header.stamp, [this, image_msg] { frameLoadNoOdom(image_msg); })) {
+        return;
+    }
     // No world frame without external odometry: the first frame is the origin
     // (mT_bw_b0 stays identity) and the prior is chained from optical flow.
     cv::Mat down = downsample(image_msg);
@@ -166,8 +190,9 @@ void System::processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &image_m
             mGradientThreshold);
     ExtracPointCloud(down, time, f.mTheta, f.mTx, f.mTy, f.mScale);
     nav_msgs::msg::Odometry odom_test;
-    Eigen::Quaterniond q(T_b0_bi.rotation());
-    Eigen::Vector3d t = T_b0_bi.translation();
+    const Eigen::Isometry3d T_out_bi = mT_out_b0 * T_b0_bi;
+    Eigen::Quaterniond q(T_out_bi.rotation());
+    Eigen::Vector3d t = T_out_bi.translation();
     odom_test.header.stamp = image_msg->header.stamp;
     odom_test.header.frame_id = "odom";
     odom_test.child_frame_id = "base_link";
@@ -179,11 +204,12 @@ void System::processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &image_m
     odom_test.pose.pose.orientation.z = q.z();
     odom_test.pose.pose.orientation.w = q.w();
     mOdomPub->publish(odom_test);
-    BroadcastTF(T_b0_bi,image_msg->header.stamp,"odom","base_link");
+    BroadcastTF(T_out_bi,image_msg->header.stamp,"odom","base_link");
     // mTracker->TrackFrame2Frame(f);
     Eigen::Isometry3d T_s0_si = mpTracker->TrackFrame(f);
 
-    Eigen::Isometry3d T_bw_bi_sonar = mT_bw_b0 * mT_b_s * T_s0_si * mT_b_s.inverse();
+    const Eigen::Isometry3d &T_world_b0 = mAlignOutputsToGT ? mT_out_b0 : mT_bw_b0;
+    Eigen::Isometry3d T_bw_bi_sonar = T_world_b0 * mT_b_s * T_s0_si * mT_b_s.inverse();
 
     geometry_msgs::msg::PoseStamped pose;
     pose.header.stamp = mNode->now();
@@ -198,6 +224,102 @@ void System::processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &image_m
     pose.pose.orientation.w = q.w();
     mSonarPosePub->publish(pose);
 
+}
+
+namespace
+{
+constexpr double kAnchorStampTolerance = 1e-3;  // s: a ground-truth pose this close is used as is
+constexpr size_t kMaxPendingFrames = 50;        // frames held while waiting for ground truth
+constexpr size_t kMaxGroundTruthBuffer = 500;
+
+Eigen::Isometry3d PoseToIsometry(const geometry_msgs::msg::Pose &p)
+{
+    Eigen::Isometry3d T = Eigen::Isometry3d::Identity();
+    T.linear() = Eigen::Quaterniond(p.orientation.w, p.orientation.x, p.orientation.y,
+                                    p.orientation.z).normalized().toRotationMatrix();
+    T.translation() = Eigen::Vector3d(p.position.x, p.position.y, p.position.z);
+    return T;
+}
+
+Eigen::Isometry3d Interpolate(const Eigen::Isometry3d &a, const Eigen::Isometry3d &b, double s)
+{
+    Eigen::Isometry3d T = Eigen::Isometry3d::Identity();
+    T.linear() = Eigen::Quaterniond(a.rotation()).slerp(s, Eigen::Quaterniond(b.rotation())).toRotationMatrix();
+    T.translation() = (1 - s) * a.translation() + s * b.translation();
+    return T;
+}
+}
+
+bool System::deferUntilAnchored(const builtin_interfaces::msg::Time &stamp, std::function<void()> retry)
+{
+    if (!mAlignOutputsToGT || mAnchorResolved) {
+        return false;
+    }
+    mPendingFrames.emplace_back(rclcpp::Time(stamp).seconds(), std::move(retry));
+    if (mPendingFrames.size() > kMaxPendingFrames) {
+        mPendingFrames.pop_front();
+        RCLCPP_WARN_STREAM_THROTTLE(mNode->get_logger(), *mNode->get_clock(), 5000,
+                                    "Waiting for ground truth on " << mGroundTruthTopic
+                                    << " to anchor the outputs; dropping sonar frames");
+    }
+    tryResolveAnchor();
+    return true;
+}
+
+void System::groundTruthCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg)
+{
+    if (mAnchorResolved) {
+        return;
+    }
+    mGroundTruth.emplace_back(rclcpp::Time(msg->header.stamp).seconds(), PoseToIsometry(msg->pose));
+    if (mGroundTruth.size() > kMaxGroundTruthBuffer) {
+        mGroundTruth.pop_front();
+    }
+    tryResolveAnchor();
+}
+
+void System::tryResolveAnchor()
+{
+    while (!mPendingFrames.empty() && !mGroundTruth.empty()) {
+        const double t0 = mPendingFrames.front().first;
+        if (mGroundTruth.front().first > t0 + kAnchorStampTolerance) {
+            // Frame predates the buffered ground truth: it can never be anchored.
+            mPendingFrames.pop_front();
+            continue;
+        }
+        if (mGroundTruth.back().first < t0 - kAnchorStampTolerance) {
+            return;  // ground truth has not caught up with the first frame yet
+        }
+        // Ground truth now brackets t0: use the matching pose or interpolate.
+        auto after = std::lower_bound(mGroundTruth.begin(), mGroundTruth.end(), t0,
+                                      [](const pair<double, Eigen::Isometry3d> &g, double t) { return g.first < t; });
+        if (after != mGroundTruth.end() && after->first - t0 <= kAnchorStampTolerance) {
+            mT_out_b0 = after->second;
+        }
+        else if (after == mGroundTruth.end() || t0 - std::prev(after)->first <= kAnchorStampTolerance) {
+            mT_out_b0 = std::prev(after)->second;
+        }
+        else {
+            auto before = std::prev(after);
+            mT_out_b0 = Interpolate(before->second, after->second,
+                                    (t0 - before->first) / (after->first - before->first));
+        }
+        mAnchorResolved = true;
+        mGroundTruth.clear();
+        mpTracker->SetOutputAnchor(mT_out_b0);
+        mpLocalMaper->SetOutputAnchor(mT_out_b0);
+        RCLCPP_INFO_STREAM(mNode->get_logger(), "Outputs anchored to " << mGroundTruthTopic << " at t=" << fixed
+                                 << setprecision(3) << t0 << ": position "
+                                 << mT_out_b0.translation().transpose());
+
+        // Run the held frames in arrival order; they now pass deferUntilAnchored.
+        auto pending = std::move(mPendingFrames);
+        mPendingFrames.clear();
+        for (auto &frame: pending) {
+            frame.second();
+        }
+        return;
+    }
 }
 
 void System::runRos()

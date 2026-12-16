@@ -311,7 +311,7 @@ void LocalMapping::Visualize()
     auto pF_first = *(mActiveFrameWindow.rend()-1);
     for (auto pF: mActiveFrameWindow) {
         Eigen::Isometry3d T_s0_si = pF->GetPose();
-        Eigen::Isometry3d T_b0_bi = T_b_s * T_s0_si * T_b_s.inverse();
+        Eigen::Isometry3d T_b0_bi = mT_out_b0 * T_b_s * T_s0_si * T_b_s.inverse();
         Eigen::Quaterniond q_b0_bi(T_b0_bi.rotation());
         visualization_msgs::msg::Marker frame_marker;
         frame_marker.header.frame_id = "map";
@@ -352,6 +352,7 @@ void LocalMapping::Visualize()
             shared_ptr<MapPoint> pMP = ob.second;
             int obs_num = pMP->getObservationNum();
             Eigen::Vector3d pos = pMP->getPosition();
+            Eigen::Vector3d pos_out = mT_out_b0 * pos;
             visualization_msgs::msg::Marker landmark_marker;
             landmark_marker.header.frame_id = "map";
             landmark_marker.header.stamp = mNode->now();
@@ -359,9 +360,9 @@ void LocalMapping::Visualize()
             landmark_marker.id = pMP->mID;
             landmark_marker.type = visualization_msgs::msg::Marker::SPHERE;
             landmark_marker.action = visualization_msgs::msg::Marker::ADD;
-            landmark_marker.pose.position.x = pos.x();
-            landmark_marker.pose.position.y = pos.y();
-            landmark_marker.pose.position.z = pos.z();
+            landmark_marker.pose.position.x = pos_out.x();
+            landmark_marker.pose.position.y = pos_out.y();
+            landmark_marker.pose.position.z = pos_out.z();
             landmark_marker.scale.x = 0.3;
             landmark_marker.scale.y = 0.3;
             landmark_marker.scale.z = 0.3;

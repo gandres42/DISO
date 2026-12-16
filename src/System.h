@@ -7,6 +7,8 @@
 
 #include<string>
 #include <thread>
+#include <deque>
+#include <functional>
 #include <Eigen/Core>
 #include <Eigen/Geometry>
 #include <rclcpp/rclcpp.hpp>
@@ -61,6 +63,13 @@ private:
                       const Eigen::Isometry3d &T_b0_bi);
     cv::Mat downsample(const sensor_msgs::msg::Image::ConstSharedPtr &image_msg) const;
 
+    // AlignOutputsToGroundTruth: frames are held back until the ground-truth
+    // pose at the first frame's time is known, so every output can be anchored
+    // to it. Returns true if the frame was deferred (retry runs it later).
+    bool deferUntilAnchored(const builtin_interfaces::msg::Time &stamp, std::function<void()> retry);
+    void groundTruthCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg);
+    void tryResolveAnchor();
+
     string mSonarTopic;
     string mOdomTopic;
     double mRange;
@@ -68,6 +77,16 @@ private:
     int mPyramidLayer;
     double mFOV;
     bool mUseExternalOdometry = true;
+    // Swap x and y of external odometry positions (original ROS 1 Aracati bag convention).
+    bool mSwapOdomXY = true;
+    bool mAlignOutputsToGT = false;
+    string mGroundTruthTopic;
+    rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr mGroundTruthSub;
+    deque<pair<double, Eigen::Isometry3d>> mGroundTruth;
+    deque<pair<double, std::function<void()>>> mPendingFrames;
+    bool mAnchorResolved = false;
+    // First frame's body pose in the output frame; identity unless aligned to ground truth.
+    Eigen::Isometry3d mT_out_b0 = Eigen::Isometry3d::Identity();
     shared_ptr<FlowMotionEstimator> mpFlowEstimator;
 
     //odometry initial pose

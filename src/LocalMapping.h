@@ -93,8 +93,13 @@ public:
     // Scales the information of the odometry-prior edges in OptimizeWindow.
     // <= 0 leaves those edges out. Set before Run() starts.
     void SetOdomPriorWeight(double weight) { mOdomPriorWeight = weight; }
+    // Places the visualization markers and the point cloud / saved map in the
+    // output frame (T_out_b0: first frame's body in that frame). Must be set
+    // before the first keyframe is inserted.
+    void SetOutputAnchor(const Eigen::Isometry3d &T_out_b0) { mT_out_b0 = T_out_b0; mT_bw_b0 = T_out_b0; }
 private:
     double mOdomPriorWeight = 1.0;
+    Eigen::Isometry3d mT_out_b0 = Eigen::Isometry3d::Identity();
 };
 
 
