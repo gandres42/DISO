@@ -3,6 +3,7 @@
 //
 
 #include "System.h"
+#include "OutputFrame.h"
 #include "Frame.h"
 #include "Track.h"
 #include "LocalMapping.h"
@@ -190,7 +191,7 @@ void System::processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &image_m
             mGradientThreshold);
     ExtracPointCloud(down, time, f.mTheta, f.mTx, f.mTy, f.mScale);
     nav_msgs::msg::Odometry odom_test;
-    const Eigen::Isometry3d T_out_bi = mT_out_b0 * T_b0_bi;
+    const Eigen::Isometry3d T_out_bi = mT_out_b0 * FlipOutputY(T_b0_bi);
     Eigen::Quaterniond q(T_out_bi.rotation());
     Eigen::Vector3d t = T_out_bi.translation();
     odom_test.header.stamp = image_msg->header.stamp;
@@ -209,7 +210,7 @@ void System::processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &image_m
     Eigen::Isometry3d T_s0_si = mpTracker->TrackFrame(f);
 
     const Eigen::Isometry3d &T_world_b0 = mAlignOutputsToGT ? mT_out_b0 : mT_bw_b0;
-    Eigen::Isometry3d T_bw_bi_sonar = T_world_b0 * mT_b_s * T_s0_si * mT_b_s.inverse();
+    Eigen::Isometry3d T_bw_bi_sonar = T_world_b0 * FlipOutputY(mT_b_s * T_s0_si * mT_b_s.inverse());
 
     geometry_msgs::msg::PoseStamped pose;
     pose.header.stamp = mNode->now();
@@ -325,7 +326,7 @@ void System::tryResolveAnchor()
 void System::runRos()
 {
     image_transport::SubscriberFilter image_sub;
-    image_sub.subscribe(*mNode, mSonarTopic, "compressed", rclcpp::QoS(100));
+    image_sub.subscribe(*mNode, mSonarTopic, "raw", rclcpp::QoS(100));
 
     if (!mUseExternalOdometry) {
         // Images only: the motion prior comes from FlowMotionEstimator.

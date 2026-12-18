@@ -3,6 +3,7 @@
 //
 
 #include "LocalMapping.h"
+#include "OutputFrame.h"
 #include "nanoflann.hpp"
 #include "Track.h"
 #include "Frame.h"
@@ -311,7 +312,7 @@ void LocalMapping::Visualize()
     auto pF_first = *(mActiveFrameWindow.rend()-1);
     for (auto pF: mActiveFrameWindow) {
         Eigen::Isometry3d T_s0_si = pF->GetPose();
-        Eigen::Isometry3d T_b0_bi = mT_out_b0 * T_b_s * T_s0_si * T_b_s.inverse();
+        Eigen::Isometry3d T_b0_bi = mT_out_b0 * FlipOutputY(T_b_s * T_s0_si * T_b_s.inverse());
         Eigen::Quaterniond q_b0_bi(T_b0_bi.rotation());
         visualization_msgs::msg::Marker frame_marker;
         frame_marker.header.frame_id = "map";
@@ -352,7 +353,7 @@ void LocalMapping::Visualize()
             shared_ptr<MapPoint> pMP = ob.second;
             int obs_num = pMP->getObservationNum();
             Eigen::Vector3d pos = pMP->getPosition();
-            Eigen::Vector3d pos_out = mT_out_b0 * pos;
+            Eigen::Vector3d pos_out = mT_out_b0 * FlipOutputY(pos);
             visualization_msgs::msg::Marker landmark_marker;
             landmark_marker.header.frame_id = "map";
             landmark_marker.header.stamp = mNode->now();
@@ -404,8 +405,7 @@ void LocalMapping::Visualize()
     RCLCPP_INFO_STREAM(mNode->get_logger(), "PointCloud Size: "<<cloud.points.size());
     // convert pointcloud from sonar frame to odom frame
     pcl::PointCloud<pcl::PointXYZ>::Ptr transformed_cloud (new pcl::PointCloud<pcl::PointXYZ>);
-    Eigen::Isometry3d T_bw_s0 = mT_bw_b0 * mpTracker->mT_b_s;
-    pcl::transformPointCloud(cloud,*transformed_cloud,T_bw_s0.matrix().cast<float>());
+    pcl::transformPointCloud(cloud,*transformed_cloud,FlippedPointTransform(mT_bw_b0, mpTracker->mT_b_s));
 
 
     sensor_msgs::msg::PointCloud2 pc_msg;
@@ -606,8 +606,7 @@ void LocalMapping::SaveMapCallback(const std::shared_ptr<std_srvs::srv::Empty::R
     RCLCPP_INFO_STREAM(mNode->get_logger(), "PointCloud Size: "<<cloud.points.size());
     // convert pointcloud from sonar frame to odom frame
     pcl::PointCloud<pcl::PointXYZ>::Ptr transformed_cloud (new pcl::PointCloud<pcl::PointXYZ>);
-    Eigen::Isometry3d T_bw_s0 = mT_bw_b0 * mpTracker->mT_b_s;
-    pcl::transformPointCloud(cloud,*transformed_cloud,T_bw_s0.matrix().cast<float>());
+    pcl::transformPointCloud(cloud,*transformed_cloud,FlippedPointTransform(mT_bw_b0, mpTracker->mT_b_s));
 
 
     sensor_msgs::msg::PointCloud2 pc_msg;
@@ -629,8 +628,7 @@ void LocalMapping::PubMap()
     RCLCPP_INFO_STREAM(mNode->get_logger(), "PointCloud Size: "<<cloud.points.size());
     // convert pointcloud from sonar frame to odom frame
     pcl::PointCloud<pcl::PointXYZ>::Ptr transformed_cloud (new pcl::PointCloud<pcl::PointXYZ>);
-    Eigen::Isometry3d T_bw_s0 = mT_bw_b0 * mpTracker->mT_b_s;
-    pcl::transformPointCloud(cloud,*transformed_cloud,T_bw_s0.matrix().cast<float>());
+    pcl::transformPointCloud(cloud,*transformed_cloud,FlippedPointTransform(mT_bw_b0, mpTracker->mT_b_s));
 
 
     sensor_msgs::msg::PointCloud2 pc_msg;

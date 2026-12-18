@@ -1,30 +1,30 @@
 %YAML:1.0
 
 # DISO ------------------------------------------------------------------------
-SonarTopic: "/son"
+SonarTopic: "/oculus/drawn_sonar"
 
-Range: 48.2896 # range was scaled by SIM3 alignment with GT because of the sacle issue mentioned in the paper
-GradientThreshold: 170.0 # 0~255
+Range: 5 # range was scaled by SIM3 alignment with GT because of the sacle issue mentioned in the paper
+GradientThreshold: 100.0 # 0~255
 PyramidLayer: 3
-FOV: 130.0
-GradientInlierThreshold: 50.0
-LossThreshold: 100
+FOV: 57.29
+GradientInlierThreshold: 150.0
+LossThreshold: 10
 
 # Odometry Source -------------------------------------------------------------
-UseExternalOdometry: 1 # 0 = built-in odometry estimates using optical flow / 1 = use external odometry topic 
+UseExternalOdometry: 0 # 0 = built-in odometry estimates using optical flow / 1 = use external odometry topic 
 
 # internal motion prior
 FlowMaxFeatures: 300 # corners tracked per frame
-FlowMinInliers: 30 # minimum RANSAC inliers to accept a flow estimate
-FlowRansacThreshold: 2.0 # RANSAC threshold in pixels (on the half-resolution image)
+FlowMinInliers: 10 # minimum RANSAC inliers to accept a flow estimate
+FlowRansacThreshold: 1.0 # RANSAC threshold in pixels (on the half-resolution image)
 FlowPriorWeight: 1.0 # scales the prior's edges in the window optimization; 0 drops them
 
 # external odometry motion prior
 OdomTopic: "/odom_pose"
 
 # Pose Alignment --------------------------------------------------------------
-SwapOdomXY: 0 # 1 swaps x/y OdomTopic positions, used for the original ROS1 bag
-AlignOutputsToGroundTruth: 1 # 0 = start odometry at origin right away / 1 = wait for pose from GroundTruthTopic and start odometry there
+SwapOdomXY: 1 # 1 swaps x/y OdomTopic positions, used for the original ROS1 bag
+AlignOutputsToGroundTruth: 0 # 0 = start odometry at origin right away / 1 = wait for pose from GroundTruthTopic and start odometry there
 GroundTruthTopic: "/pose_gt"
 
 # transformation matrix from sonar to body frame

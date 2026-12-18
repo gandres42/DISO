@@ -3,6 +3,7 @@
 //
 
 #include "Track.h"
+#include "OutputFrame.h"
 #include "Frame.h"
 #include "OptimizationType.h"
 #include "MapPoint.h"
@@ -853,7 +854,7 @@ void Track::PredictCurrentPose(shared_ptr<Frame> f_pre, shared_ptr<Frame> f_cur)
 void Track::PublishPose()
 {
     Eigen::Isometry3d T_s0_si = mpCurrentFrame->GetPose();
-    Eigen::Isometry3d T_b0_bi = mT_out_b0 * mT_b_s * T_s0_si * mT_b_s.inverse();
+    Eigen::Isometry3d T_b0_bi = mT_out_b0 * FlipOutputY(mT_b_s * T_s0_si * mT_b_s.inverse());
     geometry_msgs::msg::PoseStamped pose;
     pose.header.stamp = mNode->now();
     pose.header.frame_id = "map";
@@ -874,7 +875,7 @@ void Track::PublishPose()
         // stamp each pose with its frame's capture time so it can be matched to ground truth
         pose.header.stamp = rclcpp::Time(static_cast<int64_t>(time_pose.first * 1e9), RCL_ROS_TIME);
         T_s0_si = time_pose.second;
-        T_b0_bi = mT_out_b0 * mT_b_s * T_s0_si * mT_b_s.inverse();
+        T_b0_bi = mT_out_b0 * FlipOutputY(mT_b_s * T_s0_si * mT_b_s.inverse());
         pose.pose.position.x = T_b0_bi.translation().x();
         pose.pose.position.y = T_b0_bi.translation().y();
         pose.pose.position.z = T_b0_bi.translation().z();
@@ -887,7 +888,7 @@ void Track::PublishPose()
     }
     mPathPub->publish(path);
 
-    T_b0_bi = mT_out_b0 * mpCurrentFrame->GetOdomPose();
+    T_b0_bi = mT_out_b0 * FlipOutputY(mpCurrentFrame->GetOdomPose());
     pose.pose.position.x = T_b0_bi.translation().x();
     pose.pose.position.y = T_b0_bi.translation().y();
     pose.pose.position.z = T_b0_bi.translation().z();
@@ -901,7 +902,7 @@ void Track::PublishPose()
     path.poses.clear();
     for (auto time_pose: mOdomPath) {
         pose.header.stamp = rclcpp::Time(static_cast<int64_t>(time_pose.first * 1e9), RCL_ROS_TIME);
-        T_b0_bi = mT_out_b0 * time_pose.second;
+        T_b0_bi = mT_out_b0 * FlipOutputY(time_pose.second);
         pose.pose.position.x = T_b0_bi.translation().x();
         pose.pose.position.y = T_b0_bi.translation().y();
         pose.pose.position.z = T_b0_bi.translation().z();
