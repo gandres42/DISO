@@ -6,6 +6,7 @@
 #ifndef SRC_FLOWMOTIONESTIMATOR_H
 #define SRC_FLOWMOTIONESTIMATOR_H
 
+#include <random>
 #include <vector>
 #include <Eigen/Core>
 #include <Eigen/Geometry>
@@ -53,6 +54,11 @@ private:
     // Last accepted sonar motion, replayed (constant velocity) when the flow fit fails.
     Eigen::Isometry3d mLastT_spre_scur = Eigen::Isometry3d::Identity();
     int mConsecutiveFailures = 0;
+
+    // Shuffles the correspondences before RANSAC. OpenCV's RANSAC draws its samples from an
+    // internal RNG with a fixed seed (cv::setRNGSeed does not reach it), so shuffling the input
+    // is the only way to vary its samples. Seeded randomly at construction, so each run differs.
+    std::mt19937 mRng;
 };
 
 #endif //SRC_FLOWMOTIONESTIMATOR_H

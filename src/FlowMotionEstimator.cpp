@@ -5,6 +5,7 @@
 
 #include "FlowMotionEstimator.h"
 
+#include <algorithm>
 #include <cmath>
 #include <opencv2/imgproc.hpp>
 #include <opencv2/video/tracking.hpp>
@@ -38,6 +39,9 @@ FlowMotionEstimator::FlowMotionEstimator(const Params &params, const Eigen::Isom
                                          rclcpp::Logger logger)
         : mParams(params), mT_b_s(T_b_s), mLogger(logger)
 {
+    const std::random_device::result_type seed = std::random_device{}();
+    mRng.seed(seed);
+    RCLCPP_INFO_STREAM(mLogger, "Flow prior: RANSAC shuffle seed " << seed);
 }
 
 Eigen::Matrix3d FlowMotionEstimator::PixelFromSonar(const cv::Size &size) const
@@ -121,6 +125,13 @@ bool FlowMotionEstimator::EstimatePixelMotion(const cv::Mat &cur, Eigen::Matrix3
         RCLCPP_WARN_STREAM(mLogger, "Flow prior: only " << src.size() << "/" << mPrevPts.size()
                                     << " features tracked");
         return false;
+    }
+
+    // Shuffle src and dst together so RANSAC draws different samples each run (see mRng).
+    for (size_t n = src.size(); n > 1; --n) {
+        const size_t j = std::uniform_int_distribution<size_t>(0, n - 1)(mRng);
+        std::swap(src[n - 1], src[j]);
+        std::swap(dst[n - 1], dst[j]);
     }
 
     cv::Mat inliers;
